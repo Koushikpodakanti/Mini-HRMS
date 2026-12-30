@@ -28,7 +28,41 @@ class Employee(db.Model):
 
 
 # ===============================
-# 2. ATTENDANCE DATABASE MODEL
+# 2. USER LOGIN DATABASE MODEL
+# ===============================
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+
+    email = db.Column(
+        db.String(120),
+        unique=True,
+        nullable=False
+    )
+
+    password_hash = db.Column(
+        db.String(255),
+        nullable=False
+    )
+
+    role = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    employee_id = db.Column(
+        db.String(20),
+        db.ForeignKey("employee.employee_id"),
+        unique=True,
+        nullable=True
+    )
+
+    def __repr__(self):
+        return f"<User {self.email}: {self.role}>"
+
+
+# ===============================
+# 3. ATTENDANCE DATABASE MODEL
 # ===============================
 
 class Attendance(db.Model):
@@ -49,7 +83,7 @@ class Attendance(db.Model):
 
 
 # ===============================
-# 3. LEAVE DATABASE MODEL
+# 4. LEAVE DATABASE MODEL
 # ===============================
 
 class Leave(db.Model):

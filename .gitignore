@@ -9,3 +9,7 @@ instance/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Backup files
+*_backup.*
+frontend/*_backup.*

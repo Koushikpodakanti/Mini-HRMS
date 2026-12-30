@@ -1,613 +1,918 @@
 
-// =====================================
-// 1. SIDEBAR NAVIGATION
-// =====================================
+// ==========================================
+// 1. GLOBAL VARIABLES
+// ==========================================
 
-const navButtons = document.querySelectorAll(".nav-button");
-const sections = document.querySelectorAll(".content-section");
+let currentUser = null;
+let employees = [];
+let attendanceRecords = [];
+let leaveRecords = [];
 
-navButtons.forEach(function (button) {
-    button.addEventListener("click", function () {
-        navButtons.forEach(btn => btn.classList.remove("active"));
-        sections.forEach(section => section.classList.remove("active"));
 
-        button.classList.add("active");
+// ==========================================
+// 2. API HELPER
+// ==========================================
 
-        const sectionId = button.dataset.section;
-        document.getElementById(sectionId).classList.add("active");
+async function apiRequest(url, method = "GET", data = null) {
 
-        if (sectionId === "attendance") {
-            loadAttendance();
-        }
+    const options = {
+        method: method,
+        credentials: "same-origin",
+        headers: {}
+    };
 
-        if (sectionId === "leaves") {
-            loadLeaves();
-        }
+    if (data !== null) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(data);
+    }
 
-        if (sectionId === "employees") {
-            loadEmployees();
-        }
+    const response = await fetch(url, options);
 
-        if (sectionId === "dashboard") {
-            loadDashboard();
-        }
-    });
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        throw new Error(result.error || "Something went wrong");
+    }
+
+    return result;
+}
+
+
+// ==========================================
+// 3. LOGIN
+// ==========================================
+
+document.getElementById("loginForm").addEventListener("submit", async function(event) {
+
+    event.preventDefault();
+
+    const email = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+
+    const message = document.getElementById("loginMessage");
+
+    message.textContent = "Logging in...";
+
+    try {
+
+        await apiRequest("/login", "POST", {
+            email: email,
+            password: password
+        });
+
+        await loadCurrentUser();
+
+    } catch (error) {
+
+        message.textContent = error.message;
+
+    }
+
 });
 
 
-// =====================================
-// 2. EMPLOYEE SEARCH
-// =====================================
+// ==========================================
+// 4. LOAD CURRENT USER
+// ==========================================
 
-let allEmployees = [];
+async function loadCurrentUser() {
 
-const employeeSearch = document.getElementById("employeeSearch");
+    currentUser = await apiRequest("/auth/me");
 
-employeeSearch.addEventListener("input", function () {
-    const searchValue = employeeSearch.value.toLowerCase().trim();
+    document.getElementById("loginScreen").hidden = true;
+    document.getElementById("appScreen").hidden = false;
 
-    const filteredEmployees = allEmployees.filter(function (employee) {
+    document.getElementById("loggedInEmail").textContent =
+        currentUser.email;
+
+    document.getElementById("sidebarRole").textContent =
+        currentUser.role.toUpperCase();
+
+    document.getElementById("welcomeHeading").textContent =
+        "Welcome, " + currentUser.email;
+
+    configureDashboard();
+
+}
+
+
+// ==========================================
+// 5. CONFIGURE DASHBOARD BY ROLE
+// ==========================================
+
+function configureDashboard() {
+
+    const hrDashboard = document.getElementById("hrDashboard");
+    const employeeDashboard = document.getElementById("employeeDashboard");
+
+    const hrElements = document.querySelectorAll(".hr-only");
+
+    if (currentUser.role === "hr") {
+
+        hrDashboard.hidden = false;
+        employeeDashboard.hidden = true;
+
+        hrElements.forEach(element => {
+            element.hidden = false;
+        });
+
+        loadEmployees();
+        loadAttendance();
+        loadLeaves();
+
+    } else if (currentUser.role === "employee") {
+
+        hrDashboard.hidden = true;
+        employeeDashboard.hidden = false;
+
+        hrElements.forEach(element => {
+            element.hidden = true;
+        });
+
+        document.getElementById("attendanceEmployeeId").hidden = true;
+        document.getElementById("leaveEmployeeId").hidden = true;
+
+        loadMyProfile();
+        loadAttendance();
+        loadLeaves();
+
+    }
+
+    loadDashboard();
+
+}
+
+
+// ==========================================
+// 6. SIDEBAR NAVIGATION
+// ==========================================
+
+document.querySelectorAll(".nav-button").forEach(button => {
+
+    button.addEventListener("click", function() {
+
+        if (
+            currentUser.role === "employee" &&
+            this.dataset.section === "employees"
+        ) {
+            return;
+        }
+
+        document.querySelectorAll(".nav-button").forEach(btn => {
+            btn.classList.remove("active");
+        });
+
+        this.classList.add("active");
+
+        document.querySelectorAll(".content-section").forEach(section => {
+            section.classList.remove("active");
+        });
+
+        const selectedSection = document.getElementById(
+            this.dataset.section
+        );
+
+        selectedSection.classList.add("active");
+
+    });
+
+});
+
+
+// ==========================================
+// 7. LOGOUT
+// ==========================================
+
+document.getElementById("logoutButton").addEventListener("click", async function() {
+
+    try {
+
+        await apiRequest("/logout", "POST");
+
+    } catch (error) {
+
+        console.error(error);
+
+    }
+
+    currentUser = null;
+
+    document.getElementById("appScreen").hidden = true;
+    document.getElementById("loginScreen").hidden = false;
+
+    document.getElementById("loginForm").reset();
+
+    document.getElementById("loginMessage").textContent = "";
+
+});
+
+
+// ==========================================
+// 8. EMPLOYEE PROFILE
+// EMPLOYEE ONLY
+// ==========================================
+
+async function loadMyProfile() {
+
+    try {
+
+        const employee = await apiRequest("/employee/me");
+
+        document.getElementById("myEmployeeId").textContent =
+            employee.employee_id;
+
+        document.getElementById("myDepartment").textContent =
+            employee.department;
+
+        document.getElementById("myDesignation").textContent =
+            employee.designation;
+
+        document.getElementById("myProfile").innerHTML = `
+            <p><strong>Name:</strong> ${escapeHTML(employee.name)}</p>
+            <p><strong>Email:</strong> ${escapeHTML(employee.email)}</p>
+            <p><strong>Employee ID:</strong> ${escapeHTML(employee.employee_id)}</p>
+            <p><strong>Department:</strong> ${escapeHTML(employee.department)}</p>
+            <p><strong>Designation:</strong> ${escapeHTML(employee.designation)}</p>
+        `;
+
+    } catch (error) {
+
+        document.getElementById("myProfile").textContent =
+            error.message;
+
+    }
+
+}
+
+
+// ==========================================
+// 9. REGISTER EMPLOYEE
+// HR ONLY
+// ==========================================
+
+document.getElementById("employeeForm").addEventListener("submit", async function(event) {
+
+    event.preventDefault();
+
+    const employee = {
+
+        employee_id: document.getElementById("employee_id").value.trim(),
+
+        name: document.getElementById("name").value.trim(),
+
+        email: document.getElementById("email").value.trim(),
+
+        department: document.getElementById("department").value.trim(),
+
+        designation: document.getElementById("designation").value.trim()
+
+    };
+
+    try {
+
+        const result = await apiRequest(
+            "/employees",
+            "POST",
+            employee
+        );
+
+        document.getElementById("message").textContent =
+            result.message;
+
+        this.reset();
+
+        loadEmployees();
+        loadDashboard();
+
+    } catch (error) {
+
+        document.getElementById("message").textContent =
+            error.message;
+
+    }
+
+});
+
+
+// ==========================================
+// 10. LOAD EMPLOYEES
+// HR ONLY
+// ==========================================
+
+async function loadEmployees() {
+
+    if (currentUser.role !== "hr") return;
+
+    try {
+
+        employees = await apiRequest("/employees");
+
+        displayEmployees(employees);
+
+    } catch (error) {
+
+        console.error(error);
+
+    }
+
+}
+
+
+// ==========================================
+// 11. DISPLAY EMPLOYEES
+// ==========================================
+
+function displayEmployees(data) {
+
+    const table = document.getElementById("employeeTableBody");
+
+    table.innerHTML = "";
+
+    data.forEach(employee => {
+
+        const row = document.createElement("tr");
+
+        row.innerHTML = `
+            <td>${escapeHTML(employee.employee_id)}</td>
+            <td>${escapeHTML(employee.name)}</td>
+            <td>${escapeHTML(employee.email)}</td>
+            <td>${escapeHTML(employee.department)}</td>
+            <td>${escapeHTML(employee.designation)}</td>
+            <td>
+                <button onclick="editEmployee('${escapeJS(employee.employee_id)}')">
+                    Edit
+                </button>
+                <button onclick="deleteEmployee('${escapeJS(employee.employee_id)}')">
+                    Delete
+                </button>
+                <button onclick="createEmployeeAccount('${escapeJS(employee.employee_id)}')">
+                    Create Login
+                </button>
+            </td>
+        `;
+
+        table.appendChild(row);
+
+    });
+
+}
+
+
+// ==========================================
+// 12. SEARCH EMPLOYEES
+// ==========================================
+
+document.getElementById("employeeSearch").addEventListener("input", function() {
+
+    const searchValue = this.value.toLowerCase();
+
+    const filteredEmployees = employees.filter(employee => {
+
         return (
-            employee.employee_id.toLowerCase().includes(searchValue) ||
             employee.name.toLowerCase().includes(searchValue) ||
+            employee.employee_id.toLowerCase().includes(searchValue) ||
             employee.department.toLowerCase().includes(searchValue)
         );
+
     });
 
     displayEmployees(filteredEmployees);
+
 });
 
 
-// =====================================
-// 3. EMPLOYEE REGISTRATION
-// =====================================
+// ==========================================
+// 13. EDIT EMPLOYEE
+// ==========================================
 
-const employeeForm = document.getElementById("employeeForm");
+async function editEmployee(employeeId) {
 
-employeeForm.addEventListener("submit", async function (event) {
-    event.preventDefault();
+    if (currentUser.role !== "hr") return;
 
-    const employeeData = {
-        employee_id: document.getElementById("employee_id").value.trim(),
-        name: document.getElementById("name").value.trim(),
-        email: document.getElementById("email").value.trim(),
-        department: document.getElementById("department").value.trim(),
-        designation: document.getElementById("designation").value.trim()
-    };
+    const employee = employees.find(
+        item => item.employee_id === employeeId
+    );
 
-    try {
-        const response = await fetch("/employees", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(employeeData)
-        });
+    if (!employee) return;
 
-        const result = await response.json();
+    const name = prompt("Employee Name:", employee.name);
 
-        document.getElementById("message").textContent =
-            result.message || result.error;
+    if (name === null) return;
 
-        if (response.ok) {
-            employeeForm.reset();
-            await loadEmployees();
-        }
+    const email = prompt("Employee Email:", employee.email);
 
-    } catch (error) {
-        document.getElementById("message").textContent =
-            "Unable to register employee.";
-    }
-});
+    if (email === null) return;
 
-
-// =====================================
-// 4. DISPLAY EMPLOYEES
-// =====================================
-
-function displayEmployees(employees) {
-    const tableBody = document.getElementById("employeeTableBody");
-
-    tableBody.innerHTML = "";
-
-    if (employees.length === 0) {
-        const row = document.createElement("tr");
-        const cell = document.createElement("td");
-
-        cell.colSpan = 6;
-        cell.textContent = "No employees found.";
-
-        row.appendChild(cell);
-        tableBody.appendChild(row);
-        return;
-    }
-
-    employees.forEach(function (employee) {
-        const row = document.createElement("tr");
-
-        [
-            employee.employee_id,
-            employee.name,
-            employee.email,
-            employee.department,
-            employee.designation
-        ].forEach(function (value) {
-            const cell = document.createElement("td");
-            cell.textContent = value;
-            row.appendChild(cell);
-        });
-
-        // Action column
-        const actionCell = document.createElement("td");
-
-        // Edit button
-        const editButton = document.createElement("button");
-        editButton.textContent = "Edit";
-
-        editButton.addEventListener("click", function () {
-            editEmployee(employee);
-        });
-
-        // Delete button
-        const deleteButton = document.createElement("button");
-        deleteButton.textContent = "Delete";
-
-        deleteButton.addEventListener("click", function () {
-            deleteEmployee(employee.employee_id);
-        });
-
-        actionCell.appendChild(editButton);
-        actionCell.appendChild(deleteButton);
-
-        row.appendChild(actionCell);
-        tableBody.appendChild(row);
-    });
-}
-
-
-// =====================================
-// 5. LOAD EMPLOYEES
-// =====================================
-
-async function loadEmployees() {
-    try {
-        const response = await fetch("/employees");
-        const employees = await response.json();
-
-        if (!response.ok) {
-            throw new Error("Unable to load employees");
-        }
-
-        allEmployees = employees;
-
-        document.getElementById("totalEmployees").textContent =
-            employees.length;
-
-        const searchValue = employeeSearch.value.toLowerCase().trim();
-
-        const filteredEmployees = allEmployees.filter(function (employee) {
-            return (
-                employee.employee_id.toLowerCase().includes(searchValue) ||
-                employee.name.toLowerCase().includes(searchValue) ||
-                employee.department.toLowerCase().includes(searchValue)
-            );
-        });
-
-        displayEmployees(filteredEmployees);
-
-    } catch (error) {
-        console.error("Unable to load employees:", error);
-    }
-}
-
-
-// =====================================
-// 6. EDIT EMPLOYEE
-// =====================================
-
-async function editEmployee(employee) {
-
-    const newName = prompt("Enter Employee Name:", employee.name);
-
-    if (newName === null) return;
-
-    const newEmail = prompt("Enter Email:", employee.email);
-
-    if (newEmail === null) return;
-
-    const newDepartment = prompt(
-        "Enter Department:",
+    const department = prompt(
+        "Department:",
         employee.department
     );
 
-    if (newDepartment === null) return;
+    if (department === null) return;
 
-    const newDesignation = prompt(
-        "Enter Designation:",
+    const designation = prompt(
+        "Designation:",
         employee.designation
     );
 
-    if (newDesignation === null) return;
-
-    if (
-        !newName.trim() ||
-        !newEmail.trim() ||
-        !newDepartment.trim() ||
-        !newDesignation.trim()
-    ) {
-        alert("All employee fields are required.");
-        return;
-    }
-
-    const updatedData = {
-        name: newName.trim(),
-        email: newEmail.trim(),
-        department: newDepartment.trim(),
-        designation: newDesignation.trim()
-    };
+    if (designation === null) return;
 
     try {
-        const response = await fetch(
-            `/employees/${encodeURIComponent(employee.employee_id)}`,
+
+        await apiRequest(
+            "/employees/" + encodeURIComponent(employeeId),
+            "PUT",
             {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(updatedData)
+                name,
+                email,
+                department,
+                designation
             }
         );
 
-        const result = await response.json();
+        alert("Employee updated successfully");
 
-        alert(result.message || result.error);
-
-        if (response.ok) {
-            await loadEmployees();
-        }
+        loadEmployees();
 
     } catch (error) {
-        alert("Unable to update employee.");
-        console.error(error);
+
+        alert(error.message);
+
     }
+
 }
 
 
-// =====================================
-// 7. DELETE EMPLOYEE
-// =====================================
+// ==========================================
+// 14. DELETE EMPLOYEE
+// ==========================================
 
 async function deleteEmployee(employeeId) {
 
+    if (currentUser.role !== "hr") return;
+
     const confirmation = confirm(
-        "Are you sure you want to delete employee " + employeeId + "?"
+        "Are you sure you want to delete this employee?"
     );
 
     if (!confirmation) return;
 
     try {
-        const response = await fetch(
-            `/employees/${encodeURIComponent(employeeId)}`,
+
+        await apiRequest(
+            "/employees/" + encodeURIComponent(employeeId),
+            "DELETE"
+        );
+
+        alert("Employee deleted successfully");
+
+        loadEmployees();
+
+    } catch (error) {
+
+        alert(error.message);
+
+    }
+
+}
+
+
+// ==========================================
+// 15. CREATE EMPLOYEE LOGIN ACCOUNT
+// ==========================================
+
+async function createEmployeeAccount(employeeId) {
+
+    if (currentUser.role !== "hr") return;
+
+    const employee = employees.find(
+        item => item.employee_id === employeeId
+    );
+
+    if (!employee) return;
+
+    try {
+
+        const result = await apiRequest(
+            "/users/create-employee",
+            "POST",
             {
-                method: "DELETE"
+                employee_id: employee.employee_id,
+                email: employee.email
             }
         );
 
-        const result = await response.json();
-
-        alert(result.message || result.error);
-
-        if (response.ok) {
-            await loadEmployees();
-            await loadDashboard();
-        }
+        alert(
+            "Employee login created.\n\n" +
+            "Email: " + result.email +
+            "\nTemporary password: " + result.temporary_password +
+            "\n\nShare this password securely with the employee."
+        );
 
     } catch (error) {
-        alert("Unable to delete employee.");
-        console.error(error);
+
+        alert(error.message);
+
     }
+
 }
 
 
-// =====================================
-// 8. ATTENDANCE CHECK-IN
-// =====================================
+// ==========================================
+// 16. CHECK-IN
+// ==========================================
 
-document.getElementById("checkInButton").addEventListener("click", function () {
-    markAttendance("/attendance/checkin");
-});
+document.getElementById("checkInButton").addEventListener("click", async function() {
 
+    const data = {};
 
-// =====================================
-// 9. ATTENDANCE CHECK-OUT
-// =====================================
+    if (currentUser.role === "hr") {
 
-document.getElementById("checkOutButton").addEventListener("click", function () {
-    markAttendance("/attendance/checkout");
-});
+        data.employee_id = document.getElementById(
+            "attendanceEmployeeId"
+        ).value.trim();
 
-
-// =====================================
-// 10. MARK ATTENDANCE
-// =====================================
-
-async function markAttendance(url) {
-
-    const employeeId = document.getElementById(
-        "attendanceEmployeeId"
-    ).value.trim();
-
-    const message = document.getElementById("attendanceMessage");
-
-    if (!employeeId) {
-        message.textContent = "Please enter Employee ID.";
-        return;
     }
 
     try {
-        const response = await fetch(url, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                employee_id: employeeId
-            })
-        });
 
-        const result = await response.json();
+        const result = await apiRequest(
+            "/attendance/checkin",
+            "POST",
+            data
+        );
 
-        message.textContent = result.message || result.error;
+        document.getElementById("attendanceMessage").textContent =
+            result.message;
 
-        if (response.ok) {
-            await loadAttendance();
-        }
+        loadAttendance();
+        loadDashboard();
 
     } catch (error) {
-        message.textContent = "Unable to process attendance.";
+
+        document.getElementById("attendanceMessage").textContent =
+            error.message;
+
     }
-}
+
+});
 
 
-// =====================================
-// 11. LOAD ATTENDANCE HISTORY
-// =====================================
+// ==========================================
+// 17. CHECK-OUT
+// ==========================================
+
+document.getElementById("checkOutButton").addEventListener("click", async function() {
+
+    const data = {};
+
+    if (currentUser.role === "hr") {
+
+        data.employee_id = document.getElementById(
+            "attendanceEmployeeId"
+        ).value.trim();
+
+    }
+
+    try {
+
+        const result = await apiRequest(
+            "/attendance/checkout",
+            "POST",
+            data
+        );
+
+        document.getElementById("attendanceMessage").textContent =
+            result.message;
+
+        loadAttendance();
+        loadDashboard();
+
+    } catch (error) {
+
+        document.getElementById("attendanceMessage").textContent =
+            error.message;
+
+    }
+
+});
+
+
+// ==========================================
+// 18. LOAD ATTENDANCE
+// ==========================================
 
 async function loadAttendance() {
 
     try {
-        const response = await fetch("/attendance");
-        const records = await response.json();
 
-        if (!response.ok) {
-            throw new Error("Unable to load attendance");
-        }
+        attendanceRecords = await apiRequest("/attendance");
 
-        const tableBody = document.getElementById("attendanceTableBody");
-
-        tableBody.innerHTML = "";
-
-        records.forEach(function (record) {
-
-            const row = document.createElement("tr");
-
-            [
-                record.employee_id,
-                record.employee_name,
-                record.attendance_date,
-                record.check_in || "-",
-                record.check_out || "-",
-                record.status
-            ].forEach(function (value) {
-
-                const cell = document.createElement("td");
-                cell.textContent = value;
-                row.appendChild(cell);
-
-            });
-
-            tableBody.appendChild(row);
-        });
-
-        const today = new Date().toLocaleDateString("en-CA");
-
-        const presentCount = records.filter(function (record) {
-            return record.attendance_date === today;
-        }).length;
-
-        document.getElementById("presentEmployees").textContent =
-            presentCount;
+        displayAttendance(attendanceRecords);
 
     } catch (error) {
-        console.error("Unable to load attendance:", error);
+
+        console.error(error);
+
     }
+
 }
 
 
-// =====================================
-// 12. SUBMIT LEAVE REQUEST
-// =====================================
+// ==========================================
+// 19. DISPLAY ATTENDANCE
+// ==========================================
 
-const leaveForm = document.getElementById("leaveForm");
+function displayAttendance(records) {
 
-leaveForm.addEventListener("submit", async function (event) {
+    const table = document.getElementById("attendanceTableBody");
+
+    table.innerHTML = "";
+
+    records.forEach(record => {
+
+        const row = document.createElement("tr");
+
+        row.innerHTML = `
+            <td>${escapeHTML(record.employee_id)}</td>
+            <td>${escapeHTML(record.employee_name)}</td>
+            <td>${escapeHTML(record.attendance_date)}</td>
+            <td>${escapeHTML(record.check_in)}</td>
+            <td>${escapeHTML(record.check_out)}</td>
+            <td>${escapeHTML(record.status)}</td>
+        `;
+
+        table.appendChild(row);
+
+    });
+
+}
+
+
+// ==========================================
+// 20. APPLY FOR LEAVE
+// ==========================================
+
+document.getElementById("leaveForm").addEventListener("submit", async function(event) {
 
     event.preventDefault();
 
-    const leaveData = {
-        employee_id: document.getElementById("leaveEmployeeId").value.trim(),
+    const data = {
+
         start_date: document.getElementById("startDate").value,
+
         end_date: document.getElementById("endDate").value,
+
         reason: document.getElementById("leaveReason").value.trim()
+
     };
 
-    const message = document.getElementById("leaveMessage");
+    if (currentUser.role === "hr") {
 
-    if (leaveData.end_date < leaveData.start_date) {
-        message.textContent = "End date cannot be before start date.";
-        return;
+        data.employee_id = document.getElementById(
+            "leaveEmployeeId"
+        ).value.trim();
+
     }
 
     try {
-        const response = await fetch("/leaves", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(leaveData)
-        });
 
-        const result = await response.json();
+        const result = await apiRequest(
+            "/leaves",
+            "POST",
+            data
+        );
 
-        message.textContent = result.message || result.error;
+        document.getElementById("leaveMessage").textContent =
+            result.message;
 
-        if (response.ok) {
-            leaveForm.reset();
-            await loadLeaves();
-        }
+        this.reset();
+
+        loadLeaves();
+        loadDashboard();
 
     } catch (error) {
-        message.textContent = "Unable to submit leave request.";
+
+        document.getElementById("leaveMessage").textContent =
+            error.message;
+
     }
+
 });
 
 
-// =====================================
-// 13. LOAD LEAVE REQUESTS
-// =====================================
+// ==========================================
+// 21. LOAD LEAVES
+// ==========================================
 
 async function loadLeaves() {
 
     try {
-        const response = await fetch("/leaves");
-        const leaves = await response.json();
 
-        if (!response.ok) {
-            throw new Error("Unable to load leave requests");
+        leaveRecords = await apiRequest("/leaves");
+
+        displayLeaves(leaveRecords);
+
+        if (currentUser.role === "employee") {
+
+            document.getElementById("myLeaveCount").textContent =
+                leaveRecords.length;
+
         }
 
-        const tableBody = document.getElementById("leaveTableBody");
-
-        tableBody.innerHTML = "";
-
-        leaves.forEach(function (leave) {
-
-            const row = document.createElement("tr");
-
-            const values = [
-                leave.id,
-                leave.employee_id,
-                leave.employee_name,
-                leave.start_date,
-                leave.end_date,
-                leave.reason,
-                leave.status
-            ];
-
-            values.forEach(function (value) {
-                const cell = document.createElement("td");
-                cell.textContent = value;
-                row.appendChild(cell);
-            });
-
-            const actionCell = document.createElement("td");
-
-            if (leave.status === "Pending") {
-
-                const approveButton = document.createElement("button");
-                approveButton.textContent = "Approve";
-
-                approveButton.addEventListener("click", function () {
-                    updateLeave(leave.id, "Approved");
-                });
-
-                const rejectButton = document.createElement("button");
-                rejectButton.textContent = "Reject";
-
-                rejectButton.addEventListener("click", function () {
-                    updateLeave(leave.id, "Rejected");
-                });
-
-                actionCell.appendChild(approveButton);
-                actionCell.appendChild(rejectButton);
-
-            } else {
-                actionCell.textContent = "Processed";
-            }
-
-            row.appendChild(actionCell);
-            tableBody.appendChild(row);
-        });
-
-        const pendingCount = leaves.filter(function (leave) {
-            return leave.status === "Pending";
-        }).length;
-
-        const approvedCount = leaves.filter(function (leave) {
-            return leave.status === "Approved";
-        }).length;
-
-        document.getElementById("pendingLeaves").textContent =
-            pendingCount;
-
-        document.getElementById("approvedLeaves").textContent =
-            approvedCount;
-
     } catch (error) {
-        console.error("Unable to load leave requests:", error);
+
+        console.error(error);
+
     }
+
 }
 
 
-// =====================================
-// 14. APPROVE OR REJECT LEAVE
-// =====================================
+// ==========================================
+// 22. DISPLAY LEAVES
+// ==========================================
+
+function displayLeaves(records) {
+
+    const table = document.getElementById("leaveTableBody");
+
+    table.innerHTML = "";
+
+    records.forEach(leave => {
+
+        const row = document.createElement("tr");
+
+        let actionButtons = "";
+
+        if (currentUser.role === "hr" && leave.status === "Pending") {
+
+            actionButtons = `
+                <button onclick="updateLeave(${leave.id}, 'Approved')">
+                    Approve
+                </button>
+
+                <button onclick="updateLeave(${leave.id}, 'Rejected')">
+                    Reject
+                </button>
+            `;
+
+        }
+
+        row.innerHTML = `
+            <td>${leave.id}</td>
+            <td>${escapeHTML(leave.employee_id)}</td>
+            <td>${escapeHTML(leave.employee_name)}</td>
+            <td>${escapeHTML(leave.start_date)}</td>
+            <td>${escapeHTML(leave.end_date)}</td>
+            <td>${escapeHTML(leave.reason)}</td>
+            <td>${escapeHTML(leave.status)}</td>
+            <td>${actionButtons}</td>
+        `;
+
+        table.appendChild(row);
+
+    });
+
+}
+
+
+// ==========================================
+// 23. APPROVE OR REJECT LEAVE
+// HR ONLY
+// ==========================================
 
 async function updateLeave(leaveId, status) {
 
+    if (currentUser.role !== "hr") return;
+
     try {
-        const response = await fetch(`/leaves/${leaveId}`, {
-            method: "PUT",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
+
+        const result = await apiRequest(
+            "/leaves/" + leaveId,
+            "PUT",
+            {
                 status: status
-            })
-        });
+            }
+        );
 
-        const result = await response.json();
+        alert(result.message);
 
-        document.getElementById("leaveMessage").textContent =
-            result.message || result.error;
-
-        if (response.ok) {
-            await loadLeaves();
-        }
+        loadLeaves();
+        loadDashboard();
 
     } catch (error) {
-        document.getElementById("leaveMessage").textContent =
-            "Unable to update leave request.";
+
+        alert(error.message);
+
     }
+
 }
 
 
-// =====================================
-// 15. LOAD DASHBOARD
-// =====================================
+// ==========================================
+// 24. DASHBOARD METRICS
+// ==========================================
 
 async function loadDashboard() {
 
-    await Promise.all([
-        loadEmployees(),
-        loadAttendance(),
-        loadLeaves()
-    ]);
+    if (currentUser.role === "hr") {
+
+        try {
+
+            const employeeData = await apiRequest("/employees");
+            const attendanceData = await apiRequest("/attendance");
+            const leaveData = await apiRequest("/leaves");
+
+            const today = new Date().toISOString().slice(0, 10);
+
+            const presentToday = attendanceData.filter(record => {
+                return record.attendance_date === today;
+            });
+
+            const pending = leaveData.filter(leave => {
+                return leave.status === "Pending";
+            });
+
+            const approved = leaveData.filter(leave => {
+                return leave.status === "Approved";
+            });
+
+            document.getElementById("totalEmployees").textContent =
+                employeeData.length;
+
+            document.getElementById("presentEmployees").textContent =
+                presentToday.length;
+
+            document.getElementById("pendingLeaves").textContent =
+                pending.length;
+
+            document.getElementById("approvedLeaves").textContent =
+                approved.length;
+
+        } catch (error) {
+
+            console.error(error);
+
+        }
+
+    }
+
 }
 
 
-// =====================================
-// 16. INITIAL PAGE LOAD
-// =====================================
+// ==========================================
+// 25. SAFE HTML HELPERS
+// ==========================================
 
-loadDashboard();
+function escapeHTML(value) {
+
+    return String(value ?? "").replace(/[&<>"']/g, character => {
+
+        const entities = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        };
+
+        return entities[character];
+
+    });
+
+}
+
+
+function escapeJS(value) {
+
+    return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+}
+
+
+// ==========================================
+// 26. CHECK EXISTING LOGIN SESSION
+// ==========================================
+
+async function checkExistingSession() {
+
+    try {
+
+        await loadCurrentUser();
+
+    } catch (error) {
+
+        document.getElementById("appScreen").hidden = true;
+        document.getElementById("loginScreen").hidden = false;
+
+    }
+
+}
+
+
+// ==========================================
+// 27. APPLICATION START
+// ==========================================
+
+checkExistingSession();

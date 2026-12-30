@@ -1,0 +1,13 @@
+
+venv/
+env/
+__pycache__/
+*.pyc
+.git/
+.vscode/
+.env
+.env.*
+*.db
+instance/
+*_backup.*
+frontend/*_backup.*
